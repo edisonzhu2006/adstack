@@ -28,7 +28,7 @@
 #
 #   bench/crash.sh [build_dir] [trials] [throttle_eps] [n_events]
 # Inputs and the truth are cached in $ADSTACK_CACHE (default
-# /private/tmp/adstack-sk); everything else goes to a private mktemp
+# ${TMPDIR:-/tmp}/adstack-sk); everything else goes to a private mktemp
 # directory, so concurrent harness runs do not collide.
 set -uo pipefail
 B=${1:-build}
@@ -39,7 +39,7 @@ SEED=11
 EVERY=100000
 THREADS=4
 MAX_RESTARTS=40
-CACHE=${ADSTACK_CACHE:-/private/tmp/adstack-sk}
+CACHE=${ADSTACK_CACHE:-${TMPDIR:-/tmp}/adstack-sk}
 CMP="$(cd "$(dirname "$0")" && pwd)/compare.sh"
 
 mkdir -p "$CACHE"

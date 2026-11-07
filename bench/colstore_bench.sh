@@ -5,7 +5,7 @@
 #   bench/colstore_bench.sh [build_dir] [n_events] [work_dir] [stage]
 #
 #   build_dir  default build;  n_events default 10000000;
-#   work_dir   default /private/tmp/adstack-cs: the generated .ads file is
+#   work_dir   default ${TMPDIR:-/tmp}/adstack-cs: the generated .ads file is
 #              CACHED there (gen is deterministic for seed 1, and 10M events
 #              take a few seconds to write), everything else is deleted on exit;
 #   stage      all (default) or m5: only the SQLite comparison.
@@ -44,7 +44,7 @@
 set -euo pipefail
 B=${1:-build}
 N=${2:-10000000}
-W=${3:-/private/tmp/adstack-cs}
+W=${3:-${TMPDIR:-/tmp}/adstack-cs}
 STAGE=${4:-all}
 mkdir -p "$W"
 ADS="$W/bench_events_${N}.ads"

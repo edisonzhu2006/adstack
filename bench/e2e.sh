@@ -12,7 +12,7 @@
 #
 #   bench/e2e.sh [build_dir] [n_events] [work_dir] [threads]
 #
-# Defaults: build, 5,000,000 events, /private/tmp/adstack-cs/e2e, 4 threads.
+# Defaults: build, 5,000,000 events, ${TMPDIR:-/tmp}/adstack-cs/e2e, 4 threads.
 # The generator runs at 1,000 events per simulated second so 5M events span
 # 5,000 s (83 one-minute windows) and the "chosen hour" below selects 60 of
 # them: the time predicate on the aggregate table then really filters and
@@ -22,7 +22,7 @@
 set -uo pipefail
 B=${1:-build}
 N=${2:-5000000}
-W=${3:-/private/tmp/adstack-cs/e2e}
+W=${3:-${TMPDIR:-/tmp}/adstack-cs/e2e}
 THREADS=${4:-4}
 SEED=5
 RATE=1000

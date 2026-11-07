@@ -27,7 +27,7 @@
 #
 # Every cell is the median of three runs (the middle value); the three runs
 # are printed too, so the spread is visible. Inputs are generated once and
-# cached in $ADSTACK_CACHE (default /private/tmp/adstack-sk; about 1.1 GB for
+# cached in $ADSTACK_CACHE (default ${TMPDIR:-/tmp}/adstack-sk; about 1.1 GB for
 # the 10M-event files); outputs, checkpoints and logs go to a private
 # mktemp directory under it, so concurrent runs do not share or delete each
 # other's files.
@@ -42,7 +42,7 @@ ONLY="threads,dedup,checkpoint,memory,latency"
 if [ "${1:-}" = "--only" ]; then ONLY=$2; shift 2; fi
 EXTRA=("$@")
 
-CACHE=${ADSTACK_CACHE:-/private/tmp/adstack-sk}
+CACHE=${ADSTACK_CACHE:-${TMPDIR:-/tmp}/adstack-sk}
 N=10000000
 SEED=1
 RUNS=3
