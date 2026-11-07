@@ -16,7 +16,7 @@ KeyPacker::KeyPacker(std::vector<ColumnId> cols, const Schema& schema) : cols_(s
   // the order the columns are named in does not decide whether they fit.
   // Widths are 8/16/32/64 bits, and for those first fit succeeds whenever
   // the total is at most 128 bits (every reachable (bits used in word 0,
-  // bits used in word 1) state was checked; NOTES.md, "Review fixes").
+  // bits used in word 1) state was checked exhaustively).
   // fields_ stays in column order, so pack_bits/unpack and the output keep
   // the order the user gave; only the placement inside the key differs.
   unsigned total = 0;

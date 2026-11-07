@@ -9,7 +9,7 @@
 // itself adds on top of the configured lateness: queueing between the
 // reader and the worker, the worker's position in its batch, and the
 // processing of the closing event. The metric is defined precisely in
-// NOTES.md ("m5"), including what it deliberately does not include (the
+// NOTES.md ("Emit latency"), including what it deliberately does not include (the
 // allowed lateness, the upstream producer's buffering, stdio flush to disk,
 // the final merge, and windows closed by end of input).
 //

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SIGKILL-and-resume harness for streamkit (milestone 4).
+# SIGKILL-and-resume harness for streamkit.
 #
 # Proves exactly-once checkpoint/restore the only way that counts: kill the
 # process with SIGKILL at a random moment, restart it with --resume, repeat

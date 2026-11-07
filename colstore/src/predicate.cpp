@@ -84,7 +84,7 @@ uint64_t event_field_bits(const adstack::Event& e, ColumnId col) {
 void event_row_bits(const adstack::Event& e, uint64_t* out) {
   // Written out rather than looped over event_field_bits(): this is the
   // per-row path of every .ads ingest, and ten switch dispatches per row
-  // were measurable (NOTES.md, integration entry).
+  // were measurable at ingest.
   out[0] = widen(e.event_id);
   out[1] = widen(e.event_time_us);
   out[2] = widen(e.ingest_time_us);

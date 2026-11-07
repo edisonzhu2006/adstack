@@ -19,7 +19,7 @@
 // cache-line handoff per Config::batch_events events. The process-wide
 // allocator and libc are still shared: every new dedup id and every new
 // window allocates a node, every closed window frees one and formats a row
-// through fprintf. NOTES.md (m5) measures a per-row cost that grows with
+// through fprintf. BENCHMARKS.md measures a per-row cost that grows with
 // the worker count and attributes it to that shared machinery.
 //
 // The exception is --out - (stdout): workers then write each batch's rows
@@ -249,7 +249,7 @@ class Worker {
   SpscQueue<Batch> queue_;
   Dedup dedup_;
   // Ordered by (window_start, campaign) so closing is "pop from the front
-  // while window_end <= watermark" (see root NOTES.md).
+  // while window_end <= watermark" (see NOTES.md).
   std::map<WindowKey, Agg> open_;
   int64_t max_event_time_;
   int64_t watermark_;

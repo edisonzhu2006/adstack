@@ -14,7 +14,7 @@
 // bits, which is the failure being guarded against (media and transfer
 // corruption, not an adversary), and arm64 has an instruction for it
 // (__crc32cd, 8 bytes per instruction), so checking every chunk on every
-// read costs about a millisecond per 10 MB; NOTES.md has the measurement.
+// read costs about a millisecond per 10 MB (hardware CRC32C).
 // x86-64 with SSE4.2 has the same instruction; anything else falls back to
 // a table-driven loop (slicing by 8), slower but identical in result.
 

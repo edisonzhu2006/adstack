@@ -8,19 +8,19 @@
 #   work_dir   default ${TMPDIR:-/tmp}/adstack-cs: the generated .ads file is
 #              CACHED there (gen is deterministic for seed 1, and 10M events
 #              take a few seconds to write), everything else is deleted on exit;
-#   stage      all (default) or m5: only the SQLite comparison.
+#   stage      all (default) or sqlite: only the SQLite comparison.
 #
-# m1: generate n events, ingest to .col, verify every field against the
+# ingest: generate n events, ingest to .col, verify every field against the
 # source, print ingest time (best of 3, input in page cache) and file sizes.
-# m2: ingest twice, once with --encoding plain (the baseline) and once with
+# encodings: ingest twice, once with --encoding plain (the baseline) and once with
 # the default per-chunk encoding selection; verify both; print both sizes,
 # both ingest times, and the per-column PLAIN vs encoded table.
-# m3: four scan predicates, each verified against a brute-force pass over
+# scan: four scan predicates, each verified against a brute-force pass over
 # the .ads file (row count + column sums), then timed with --count (best of
 # 3 printed as all 3); zone-map skip counts for 10 s / 60 s / 300 s time
 # ranges; batch-size sweep (--vector 1 .. 65536) on a full-scan predicate;
 # dictionary-code vs value filtering (auto file vs plain file).
-# m4: the three benchmark queries (Q1 point filter + count, Q2 time-range
+# aggregate: the three benchmark queries (Q1 point filter + count, Q2 time-range
 # GROUP BY, Q3 full GROUP BY with conditional aggregates), each recomputed
 # from the .ads file with `q --check` first, then timed (3 runs, median)
 # at 1 / 2 / 4 / 8 threads; where Q3's time goes (decode of the same
@@ -29,7 +29,7 @@
 # BY with and without LIMIT; batch size with the aggregate attached; a
 # cold-cache run when `sudo -n purge` is available (it is not without a
 # password, and then it says so).
-# m5: the same rows loaded into SQLite by build/bin/colstore_sqlite (one
+# sqlite: the same rows loaded into SQLite by build/bin/colstore_sqlite (one
 # rowid table, indexes on (event_time_us), (country, event_type),
 # (campaign_id), ANALYZE; PRAGMAs printed), load time (3 runs, median) for
 # both engines, storage sizes, Q1-Q3 on both (3 runs, median; SQLite with
@@ -85,9 +85,9 @@ else
   "$B/bin/gen" --n "$N" --seed 1 --out "$ADS"
 fi
 
-if [ "$STAGE" != "m5" ]; then
+if [ "$STAGE" != "sqlite" ]; then
 
-load "m1/m2"
+load "ingest"
 echo "== ingest --encoding plain (3 runs; take the best)"
 for i in 1 2 3; do
   "$B/bin/colstore" ingest --in "$ADS" --out "$COL_PLAIN" --encoding plain 2>&1 | head -1
@@ -116,7 +116,7 @@ echo "compression ads/auto: $(awk -v a="$ads_bytes" -v c="$col_bytes" 'BEGIN{pri
 echo "== per-column layout (auto)"
 "$B/bin/colstore" info --in "$COL"
 
-# ---- m3: scan / filter / project -------------------------------------------
+# ---- scan: scan / filter / project -------------------------------------------
 # gen's clock starts at 2026-01-01T00:00:00Z = 1767225600000000 us and runs
 # at 10,000 events/s, so +300 s is 1767225900000000 and the file covers
 # N / 10,000 seconds. Predicates are chosen to exercise: a selective sorted
@@ -130,8 +130,8 @@ P3="event_type=1 AND cost_micros >= 1000"
 P4="campaign_id BETWEEN 50000 AND 50100"
 COLS=campaign_id,cost_micros
 
-load "m3"
-echo "== m3 verify: scan vs brute force over .ads (rows and column sums must match)"
+load "scan"
+echo "== scan: verify: scan vs brute force over .ads (rows and column sums must match)"
 for P in "$P1" "$P2" "$P3" "$P4"; do
   echo "-- where $P"
   "$B/bin/colstore" verify --col "$COL" --ads "$ADS" --where "$P" --cols "$COLS" 2>&1 | grep -E "rows scan|sum\(|verify --where: (PASS|FAIL)"
@@ -147,7 +147,7 @@ scan3() {
   echo "$out"
 }
 
-echo "== m3 scan times, s (3 runs), --count, cols $COLS"
+echo "== scan: scan times, s (3 runs), --count, cols $COLS"
 for P in "$P1" "$P2" "$P3" "$P4"; do
   "$B/bin/colstore" scan --in "$COL" --count --stats --where "$P" --cols "$COLS" 2>&1 >/dev/null | grep -E "row groups|^rows" | tr '\n' ' '
   echo
@@ -156,18 +156,18 @@ done
 echo "decode only (no where), cols $COLS:$(scan3 "$COL" --cols "$COLS")"
 echo "decode only (no where), cols event_type,$COLS:$(scan3 "$COL" --cols event_type,$COLS)"
 
-echo "== m3 zone-map skipping vs range width (sorted-by-ingest event_time_us, 5% late by up to 30 s)"
+echo "== scan: zone-map skipping vs range width (sorted-by-ingest event_time_us, 5% late by up to 30 s)"
 for D in 10 60 300; do
   "$B/bin/colstore" scan --in "$COL" --count --stats --where "event_time_us BETWEEN $T0 AND $((T0 + D * 1000000))" \
     --cols campaign_id 2>&1 >/dev/null | grep "row groups" | sed "s/^scan: /range ${D}s: /"
 done
 
-echo "== m3 batch size sweep on P3 (full scan), times s (3 runs)"
+echo "== scan: batch size sweep on P3 (full scan), times s (3 runs)"
 for V in 1 16 128 1024 8192 65536; do
   echo "vector=$V:$(scan3 "$COL" --where "$P3" --cols "$COLS" --vector "$V")"
 done
 
-echo "== m3 dictionary codes vs values: same predicate on the auto file (DICT/RLE_DICT chunks) and the plain file"
+echo "== scan: dictionary codes vs values: same predicate on the auto file (DICT/RLE_DICT chunks) and the plain file"
 echo "country=840     auto :$(scan3 "$COL" --where "country=840" --cols country)"
 echo "country=840     plain:$(scan3 "$COL_PLAIN" --where "country=840" --cols country)"
 echo "no where        auto :$(scan3 "$COL" --cols country)"
@@ -175,7 +175,7 @@ echo "no where        plain:$(scan3 "$COL_PLAIN" --cols country)"
 echo "event_type=1    auto :$(scan3 "$COL" --where "event_type=1" --cols event_type)"
 echo "event_type=1    plain:$(scan3 "$COL_PLAIN" --where "event_type=1" --cols event_type)"
 
-# ---- m4: hash aggregate, sort, limit ---------------------------------------
+# ---- aggregate: hash aggregate, sort, limit ---------------------------------------
 # The file spans N / 10,000 seconds of event time (1,000 s at 10M), so the
 # one-hour range of Q2 from T0 = +300 s covers the last 700 s: the zone map
 # skips the first ~45 of 153 groups and the rest is a 7M-row aggregate.
@@ -184,8 +184,8 @@ Q2W="event_time_us BETWEEN $T0 AND $((T0 + 3600000000))"; Q2G=campaign_id; Q2A="
 Q3G=campaign_id
 Q3A="count_if(event_type=0) AS impressions,count_if(event_type=1) AS clicks,count_if(event_type=2) AS conversions,sum(cost_micros) AS cost_micros"
 
-load "m4"
-echo "== m4 check: each query recomputed from .ads with a std::map and diffed (threads 1, then 8 with ORDER BY / LIMIT)"
+load "aggregate"
+echo "== aggregate: check: each query recomputed from .ads with a std::map and diffed (threads 1, then 8 with ORDER BY / LIMIT)"
 "$B/bin/colstore" q --in "$COL" --where "$Q1W" --agg "$Q1A" --check "$ADS" 2>&1 >/dev/null | sed 's/^/Q1 /'
 "$B/bin/colstore" q --in "$COL" --where "$Q2W" --group "$Q2G" --agg "$Q2A" --check "$ADS" 2>&1 >/dev/null | sed 's/^/Q2 /'
 "$B/bin/colstore" q --in "$COL" --group "$Q3G" --agg "$Q3A" --check "$ADS" 2>&1 >/dev/null | sed 's/^/Q3 /'
@@ -204,7 +204,7 @@ q3() {
   echo "$out | median $med"
 }
 
-echo "== m4 query times, s (3 runs | median), warm page cache (file just written and read)"
+echo "== aggregate: query times, s (3 runs | median), warm page cache (file just written and read)"
 for T in 1 2 4 8; do
   echo "threads=$T"
   echo "  Q1 point filter + count:            $(q3 --where "$Q1W" --agg "$Q1A" --threads "$T")"
@@ -222,8 +222,8 @@ echo "-- Q2 stats at threads=1"
 # aggregates (which add event_type and cost_micros). Group columns by
 # distinct values: none (global aggregate, no hash table), device 2,
 # country 10, advertiser_id ~10K, campaign_id 100K. The arithmetic is in
-# colstore/NOTES.md ("Review fixes").
-echo "== m4 Q3 cost breakdown, s (3 runs | median), threads 1"
+# colstore/NOTES.md ("Hash aggregation").
+echo "== aggregate: Q3 cost breakdown, s (3 runs | median), threads 1"
 scan3m() { local o; o=$(scan3 "$COL" "$@"); echo "$o | median $(echo "$o" | tr ' ' '\n' | grep . | sort -g | sed -n 2p)"; }
 echo "decode event_type,cost_micros:            $(scan3m --cols event_type,cost_micros)"
 echo "group none: count():                      $(q3 --agg "count()")"
@@ -236,7 +236,7 @@ for G in device country advertiser_id campaign_id; do
   "$B/bin/colstore" q --in "$COL" --group "$G" --agg "count()" --stats 2>&1 >/dev/null | grep '^aggregate' | sed "s/^/  $G /"
 done
 
-echo "== m4 ORDER BY on the 100K-group Q3 result: full sort vs LIMIT 20 (partial sort), sort seconds (3 runs)"
+echo "== aggregate: ORDER BY on the 100K-group Q3 result: full sort vs LIMIT 20 (partial sort), sort seconds (3 runs)"
 for L in 0 20; do
   out=""
   for i in 1 2 3; do
@@ -245,12 +245,12 @@ for L in 0 20; do
   echo "limit $L:$out"
 done
 
-echo "== m4 batch size with the aggregate attached (Q3, threads 1), total s (3 runs | median)"
+echo "== aggregate: batch size with the aggregate attached (Q3, threads 1), total s (3 runs | median)"
 for V in 1024 8192 65536; do
   echo "vector=$V: $(q3 --group "$Q3G" --agg "$Q3A" --vector "$V")"
 done
 
-echo "== m4 cold page cache"
+echo "== aggregate: cold page cache"
 if sudo -n purge 2>/dev/null; then
   echo "purged; one run each (threads 1)"
   echo "  Q1: $("$B/bin/colstore" q --in "$COL" --where "$Q1W" --agg "$Q1A" --stats 2>&1 >/dev/null | grep '^output:')"
@@ -263,9 +263,9 @@ else
   echo "all times above are with the .col file in the page cache (it was written moments earlier)."
 fi
 
-fi  # STAGE != m5
+fi  # STAGE != sqlite
 
-# ---- m5: SQLite comparison ---------------------------------------------------
+# ---- sqlite: SQLite comparison ---------------------------------------------------
 # Same rows, same three queries. SQLite is a row store with B-tree indexes;
 # colstore is a column store with zone maps. Each query runs on SQLite twice:
 # as the planner chooses (with the indexes and ANALYZE statistics) and with
@@ -273,8 +273,8 @@ fi  # STAGE != m5
 # number in the table, because the point is the storage model, not a planner
 # decision. colstore is shown at 1 thread (SQLite is single-threaded, so this
 # is the like-for-like row) and at 8.
-echo "== m5 SQLite comparison"
-load "m5"
+echo "== sqlite: SQLite comparison"
+load "sqlite"
 if [ ! -x "$B/bin/colstore_sqlite" ]; then
   echo "skipped: $B/bin/colstore_sqlite was not built (cmake did not find sqlite3)"
   exit 0
@@ -389,9 +389,9 @@ zone_total=$(echo "$zone" | sed 's/.*row groups: \([0-9]*\) total.*/\1/')
 zone_skipped=$(echo "$zone" | sed 's/.*total, \([0-9]*\) skipped by zone map.*/\1/')
 rows1=$(($(wc -l < "$OUT/cs_q1.csv") - 1)); rows2=$(($(wc -l < "$OUT/cs_q2.csv") - 1)); rows3=$(($(wc -l < "$OUT/cs_q3.csv") - 1))
 
-load "m5 end"
+load "sqlite end"
 echo
-echo "== m5 results (markdown)"
+echo "== sqlite: results (markdown)"
 echo "SQLite $sq_version; $N events; answers identical: $answers_ok"
 echo
 echo "| storage | bytes | vs .ads |"

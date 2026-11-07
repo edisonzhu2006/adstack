@@ -19,7 +19,7 @@
 #               --lateness-s 2 --latency-stats, its stdout piped into cat,
 #               1 and 8 threads; p50/p99 per run and the median over runs.
 #               The metric is defined in streamkit/latency.h and NOTES.md
-#               (m5, as revised in "Review fixes"): per window closed by the
+#               (NOTES.md, "Emit latency"): per window closed by the
 #               watermark, wall time from read(2) returning the block holding
 #               the closing event to the row having been written to stdout,
 #               i.e. into the pipe a consumer reads. It excludes the
@@ -271,7 +271,7 @@ if want latency; then
   echo "## emit latency under paced replay"
   echo
   echo "- command: gen --n $((LAT_RATE * LAT_SECS)) --rate $LAT_RATE --pace --seed $SEED --out - | streamkit --in - --out - --window-s 1 --lateness-s 2 --threads P --latency-stats | cat > /dev/null"
-  echo "- metric (latency.h, NOTES.md m5 and Review fixes): per window closed by the watermark, wall time from read(2) returning the block that holds the event which pushed this worker's watermark past the window's end, to that window's row having been written (fwrite + fflush) to stdout, a pipe read by cat; nearest-rank percentiles over all such windows; windows closed by end of input are not counted"
+  echo "- metric (latency.h, NOTES.md "Emit latency"): per window closed by the watermark, wall time from read(2) returning the block that holds the event which pushed this worker's watermark past the window's end, to that window's row having been written (fwrite + fflush) to stdout, a pipe read by cat; nearest-rank percentiles over all such windows; windows closed by end of input are not counted"
   echo "- not included: the 2 s of allowed lateness (event-time), gen's own 1 MiB output buffering before the bytes reach the pipe, the consumer's own read"
   echo "- achieved rate = events / wall as reported by streamkit; input reads = read(2) calls that returned data, i.e. how many arrivals the stamps are taken at"
   echo
