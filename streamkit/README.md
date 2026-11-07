@@ -8,16 +8,16 @@ file and counted, never dropped silently (but see "The late side file"
 below: it is not deduplicated past the dedup horizon). Output is byte-compatible with
 `tools/oracle`, the batch ground truth, so the two can be diffed.
 
-From m3 the engine is multithreaded: one reader thread hash-partitions
+The engine is multithreaded: one reader thread hash-partitions
 events by `campaign_id` into bounded single-producer single-consumer queues,
 and P worker threads each own a dedup set, an open-window map, a watermark
 and an output part file. No mutable state of ours is shared on the hot
 path; the process-wide allocator and libc (malloc/free per dedup id and
-window, `fprintf` per row) still are, and NOTES.md m5 measures a per-row
+window, `fprintf` per row) still are, and BENCHMARKS.md measures a per-row
 cost that grows with the worker count, which that shared machinery is the
 likely cause of.
 
-From m4 the engine checkpoints: every N events the reader drops a marker
+The engine checkpoints: every N events the reader drops a marker
 into every queue, each worker snapshots its state atomically when the marker
 reaches it, and a MANIFEST rename commits the epoch. `--resume` continues
 from the last commit. `bench/crash.sh` SIGKILLs the process at random
@@ -66,7 +66,7 @@ errors with exit 2; durations are whole seconds in [1, 2^50 us].
 | `--throttle-eps` | cap the reader at N events/s so a run lasts long enough to be killed mid-flight (crash tests; 0 = unlimited) |
 | `--no-fsync` | skip every fsync in the checkpoint path, to measure what durability costs; a checkpoint then survives SIGKILL but not power loss |
 | `--fail-after-checkpoint` | test hook: the reader aborts the run (exit 1) right after injecting marker K, leaving a checkpoint to `--resume` from; used by the unit tests and to drive resume cases by hand (0 = off) |
-| `--latency-stats` | print min/p50/p99/max emit latency at exit: per window closed by the watermark, wall time from `read(2)` returning the input block that holds the closing event to the row being written to stdout (`--out -`) or appended to the part file's buffer (`--out FILE`, not yet visible to anyone) (`latency.h`, NOTES.md m5 and "Review fixes" for the exact definition), plus how many `read(2)` calls the input arrived in; zero cost when off |
+| `--latency-stats` | print min/p50/p99/max emit latency at exit: per window closed by the watermark, wall time from `read(2)` returning the input block that holds the closing event to the row being written to stdout (`--out -`) or appended to the part file's buffer (`--out FILE`, not yet visible to anyone) (`latency.h` and NOTES.md have the exact definition), plus how many `read(2)` calls the input arrived in; zero cost when off |
 
 The stderr summary has three lines (four with `--ckpt-dir`): totals
 (events, dups, late and how many of those were past the dedup horizon,
@@ -78,40 +78,40 @@ checkpoint line (whether the run resumed and from which epoch and offset,
 epochs committed, last snapshot size and open windows summed over workers,
 slowest single snapshot, total snapshot and manifest time).
 
-Typical loop (from the repo root, binaries in `build-sk/bin`):
+Typical loop (from the repo root, binaries in `build/bin`):
 
 ```
-build-sk/bin/gen --n 1000000 --seed 1 --out events.ads          # 1% dups, 5% late
-build-sk/bin/oracle --in events.ads --out truth.csv
-build-sk/bin/streamkit --in events.ads --out results.csv --lateness-s 60 --late-out late.ads --threads 8
+build/bin/gen --n 1000000 --seed 1 --out events.ads          # 1% dups, 5% late
+build/bin/oracle --in events.ads --out truth.csv
+build/bin/streamkit --in events.ads --out results.csv --lateness-s 60 --late-out late.ads --threads 8
 bench/compare.sh truth.csv results.csv                           # PASS: N windows identical
 
 # sliding: 5-minute windows every minute, oracle and engine take the same flags
-build-sk/bin/oracle --in events.ads --out truth_sliding.csv --window-s 300 --slide-s 60
-build-sk/bin/streamkit --in events.ads --out sliding.csv --lateness-s 60 --window-s 300 --slide-s 60
+build/bin/oracle --in events.ads --out truth_sliding.csv --window-s 300 --slide-s 60
+build/bin/streamkit --in events.ads --out sliding.csv --lateness-s 60 --window-s 300 --slide-s 60
 bench/compare.sh truth_sliding.csv sliding.csv
 
 # checkpointed: kill it whenever you like, then add --resume and run the same command again
-build-sk/bin/streamkit --in events.ads --out results.csv --lateness-s 60 --threads 8 \
+build/bin/streamkit --in events.ads --out results.csv --lateness-s 60 --threads 8 \
     --ckpt-dir ckpt --checkpoint-every-events 100000
-build-sk/bin/streamkit --in events.ads --out results.csv --lateness-s 60 --threads 8 \
+build/bin/streamkit --in events.ads --out results.csv --lateness-s 60 --threads 8 \
     --ckpt-dir ckpt --checkpoint-every-events 100000 --resume
 bench/compare.sh truth.csv results.csv
 ```
 
-`bench/smoke.sh build-sk [n] [seed]` runs the oracle comparison at 1, 2, 4
-and 8 threads. `bench/crash.sh build-sk [trials] [throttle_eps] [n_events]`
+`bench/smoke.sh build [n] [seed]` runs the oracle comparison at 1, 2, 4
+and 8 threads. `bench/crash.sh build [trials] [throttle_eps] [n_events]`
 is the SIGKILL-and-resume harness (default 50 trials on a 2M-event stream).
 
-`bench/throughput.sh build-sk [--only sections] [extra streamkit flags]` is
+`bench/throughput.sh build [--only sections] [extra streamkit flags]` is
 the benchmark harness; it prints markdown with the machine, build, load
 average and exact command above every table, three runs per cell with the
 median in bold:
 
 ```
-bench/throughput.sh build-sk                          # all five sections, several minutes
-bench/throughput.sh build-sk --only threads,latency   # a subset
-bench/throughput.sh build-sk --reader-decode          # extra flags go to every streamkit run
+bench/throughput.sh build                          # all five sections, several minutes
+bench/throughput.sh build --only threads,latency   # a subset
+bench/throughput.sh build --reader-decode          # extra flags go to every streamkit run
 ```
 
 | section | what it measures |
@@ -123,7 +123,7 @@ bench/throughput.sh build-sk --reader-decode          # extra flags go to every 
 | `latency` | `gen --pace` at 200K events/s for 20 s piped into `--out - --window-s 1 --lateness-s 2 --latency-stats` and on into `cat`, 1 and 8 threads, min/p50/p99/max per run and the median over runs |
 
 The inputs (1.1 GB) are generated once by seed and cached in
-`$ADSTACK_CACHE` (default `/private/tmp/adstack-sk`); outputs, checkpoints
+`$ADSTACK_CACHE` (default `${TMPDIR:-/tmp}/adstack-sk`); outputs, checkpoints
 and logs go to a private `mktemp` directory, so concurrent harness runs do
 not collide. The latency section checks gen's and streamkit's
 exit statuses separately (a SIGPIPE in gen would mean streamkit closed the
@@ -162,7 +162,7 @@ reader (main thread)                     workers (one thread each)
   read(2) 1 MiB blocks                     pop batch
   peek campaign_id at byte 29              marker? -> checkpoint (below)
   partition_of(campaign) -> p              decode each record
-  memcpy record into batch[p]              m2 engine per event:
+  memcpy record into batch[p]              engine per event:
   publish batch when full                    1. advance own watermark
   (wait if queue p is full)                  2. dedup (own bucketed set)
   every N events: flush partial              3. late check (earliest window closed?)
@@ -224,15 +224,25 @@ dedup.h / .cpp      time-bucketed exact dedup set, with export/import for snapsh
 latency.h           --latency-stats: the metric's definition and the percentile arithmetic
 tests/              GoogleTest unit tests (globbed by CMakeLists.txt)
 CMakeLists.txt      streamkit_core library + streamkit binary + streamkit_tests
-NOTES.md            decision log, one entry per milestone
+NOTES.md            design decisions, alternatives, limitations
 BENCHMARKS.md       every measured number, with machine, load, command and the run-to-run spread
 ```
 
 ## Status
 
-- [x] m1: single-threaded tumbling windows, watermark, late side output; matches the oracle on duplicate-free streams
-- [x] m2: bounded exact dedup; matches the oracle with 1% duplicates (seeds 1..5 at 1M events), RSS 61.6 MiB at 1M events vs 71.0 MiB at 10M, 5.19M events/s single-threaded vs 5.94M without dedup
-- [x] m3: reader thread + hash-partitioned workers over SPSC queues, per-worker watermark and part files, sliding windows (`--slide-s`, oracle too); matches the oracle at 1/2/4/8 threads, tumbling and sliding; 10M events: 5.20M events/s at 1 thread, 9.41M at 2, 19.9M at 4, 30.9M at 8 (5.94x); ASan and TSan clean. Re-verified 2026-10-21 on the finished tree (m4 and the m5 plumbing included): 78/78 tests, smoke PASS at 1/2/4/8 threads tumbling and sliding, ASan and TSan clean on 1M-event runs, 0 warnings; 27.1M events/s at 8 threads (5.38x) on a loaded machine, see NOTES.md for the evidence
-- [x] m4: marker-based checkpoints (per-worker atomic snapshots, MANIFEST rename as commit, F_FULLFSYNC on Apple) and `--resume` with truncate-and-replay output; `bench/crash.sh`: 50/50 SIGKILL-and-resume trials identical to the oracle on 2026-10-19 (139 kills, 46 trials killed 2+ times) and twice again on 2026-10-21 on the finished tree (148 kills / 46 trials killed 2+ times, then 136 kills / 43 on the final binary, then a third pass from a fresh configure in the afternoon: 149 kills / 47 trials killed 2+ times, every trial killed at least once); checkpoint cost: 9.07 MB and 28 to 34 ms per snapshot at 98K open windows (9 to 15 ms of it fsync, across the morning and afternoon measurements), ~4.2 MB and 21 to 24 ms per worker per checkpoint at 4 threads; ASan and TSan clean on kill-and-resume runs; the output file's rename is now followed by a directory fsync like every checkpoint rename (NOTES.md, 2026-10-21 m4 entry)
-- [x] integration (2026-10-21): the output CSV is colstore's second input kind (`colstore ingest --in-csv`); `bench/e2e.sh` runs gen -> oracle -> streamkit (4 threads, checkpoints on) -> compare -> colstore on both tables with every answer brute-force checked, exit 1 on any mismatch; NOTES.md says why the boundary is CSV and what a binary or Arrow-style one would buy; re-verified 2026-10-21 13:50 EDT from fresh configures: e2e PASS at 5M (49,791 dups, 3,735,840 windows, 5 epochs, 6.36M events/s at 4 threads), ASan and TSan e2e at 1M with zero reports, forced mismatch exits 1
-- [x] m5: `bench/throughput.sh` with five sections (threads, dedup, checkpoint, memory, latency) and `BENCHMARKS.md`, every number re-measured on 2026-10-21 12:30 to 13:20 on a machine shared with the other track's benchmark (100% of a core until 13:00) and `fseventsd` (85 to 90% throughout), six harness runs with every run and its load on the page: quietest run 4.97M / 9.36M / 18.7M / 28.0M events/s at 1 / 2 / 4 / 8 threads (5.63x, runs within 2% per cell; the scaling shape was the same in the noisy runs while the level halved, so the page says which cells to trust); dedup 51 ns per event, the same on clean and dirty streams (25.7% / 26.1% of a single thread); checkpoints cost 30 to 40 ms per snapshot and nothing else (0.03 to 0.04% at the generator's native rate); max RSS 92.5 MiB at 1M events vs 103.2 MiB at 10M at 1 thread, 87 vs 119 MiB at 8 threads with `--queue-depth 256`; emit latency under `gen --pace` at 200K events/s, 1 s windows, 2 s lateness: p50 7.9 ms / p99 16.1 ms at 8 threads, p50 14.4 / p99 25.5 ms at 1 thread (metric defined in NOTES.md and BENCHMARKS.md section 5), decomposed into a 1.7 to 4.6 ms producer-burst floor plus 0.24 / 0.44 / 1.34 us per row at 1 / 4 / 8 workers, so 4 threads give the lowest p99 (11.2 ms); regression on the same tree: smoke PASS at 1/2/4/8, crash harness 50/50 (138 kills, 47 trials killed twice or more), 79/79 tests and 0 warnings in Release, ASan+UBSan and TSan, sanitizers clean on the paced path; the harness now checks both exit statuses of the paced pipeline and keeps the logs of a failed run
+Feature-complete: tumbling and sliding windows, bounded exact dedup,
+1-8 worker threads, checkpoints with exactly-once resume, paced-replay
+latency measurement. Verified by:
+
+- `bench/smoke.sh`: output identical to the batch oracle at 1, 2, 4 and 8
+  threads, tumbling and sliding (runs in CI).
+- `bench/crash.sh`: 50 trials, each SIGKILLed at random points (about 140
+  kills per pass) and resumed until done; every trial's output identical to
+  the oracle and byte-identical to an uninterrupted run.
+- Unit tests and the end-to-end runs clean under ASan+UBSan and TSan.
+
+Headline numbers (10M events, details in [BENCHMARKS.md](BENCHMARKS.md)):
+4.97M events/s on 1 thread, 28.0M on 8 (5.6x); dedup costs 51 ns per
+event; a checkpoint costs 30-40 ms per snapshot and nothing between
+snapshots; emit latency at 200K events/s is p50 7.9 ms / p99 16.1 ms on 8
+threads.
