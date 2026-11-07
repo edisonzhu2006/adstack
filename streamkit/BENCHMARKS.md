@@ -1,14 +1,13 @@
 # streamkit benchmarks
 
-Every number on this page comes from a command run on 2026-10-21 between
-12:30 and 13:20 EDT on the machine below, on the tree as it stands at the
-end of milestone 5. Sections 1 to 5 are the output of
-`bench/throughput.sh build-sk` (the harness prints the machine, build, load
-average, input and exact command above every table) plus three paced runs
-written out in section 5; the regression results in section 6 are from
-`bench/smoke.sh`, `bench/crash.sh`, `ctest` and the sanitizer builds.
-Nothing from an earlier session is quoted here; the decision log in
-[NOTES.md](NOTES.md) is where the history lives.
+Every number on this page comes from a command run on 2026-10-21 on the
+machine below (one later re-run, dated where it appears in section 1).
+Sections 1 to 5 are the output of `bench/throughput.sh build-sk` (the
+harness prints the machine, build, load average, input and exact command
+above every table) plus the paced runs written out in section 5; the
+regression results in section 6 are from `bench/smoke.sh`, `bench/crash.sh`,
+`ctest` and the sanitizer builds. The design reasoning behind the numbers is
+in [NOTES.md](NOTES.md).
 
 ## Machine, build, and the load during the runs
 
@@ -21,22 +20,20 @@ Nothing from an earlier session is quoted here; the decision log in
   clang's `-Wconversion`; root CMakeLists.txt)
 - `build-sk` configured with
   `cmake -S . -B build-sk -G Ninja -DCMAKE_BUILD_TYPE=Release`
-- **The machine was shared for most of the session.** The other track's
-  benchmark (`build-cs/bin/colstore_sqlite`) ran at 100% of a core from
-  before 12:30 until about 13:00, and `fseventsd` at 85 to 90% throughout
-  (checked with `ps` before each run). A background poll waited 14 minutes
-  for the other benchmark to stop and the load to fall below 3 before
-  starting run E; the neighbour's activity came back intermittently after
-  that (run E's dedup and checkpoint sections, run F's 8-thread clean
-  cells). The load average was a poor predictor: the run that started at
-  3.77 produced the slowest cells. So the timing sections were run several
-  times; every run is listed, the run-to-run spread is in every table, and
-  the text under each table says which cells are stable and which are not.
+- **Background load.** The machine had background load during most runs
+  (another CPU-bound benchmark at 100% of a core for the first half, and
+  `fseventsd` at 85 to 90% throughout, checked with `ps` before each run).
+  The timing sections were therefore run several times (runs A to F below);
+  each table reports three runs per cell with the median in bold, the
+  quietest full run (E) is the headline, every run is listed with its load
+  average, and the text under each table says which cells are stable. The
+  load average at start was a poor predictor: the run that started at 3.77
+  produced the slowest cells.
 - Inputs: `gen --n 10000000 --seed 1` (520,000,008 bytes: 1% duplicates,
   5% late by 1 to 30 s, 100K campaigns, 10K events per simulated second),
   the same with `--dup-frac 0` ("clean"), and `gen --n 1000000 --seed 1`
-  (52,000,008 bytes). Generated at 12:31 and cached in
-  `/private/tmp/adstack-sk` by the harness.
+  (52,000,008 bytes), generated and cached in `/private/tmp/adstack-sk`
+  by the harness.
 - Method: three runs per cell, the median (middle value) in bold, all three
   shown. Events/s is events divided by wall time including the final merge
   of the per-worker part files, as reported on streamkit's own stderr
@@ -44,14 +41,14 @@ Nothing from an earlier session is quoted here; the decision log in
 
 The harness runs this page draws on:
 
-| run | start (EDT) | sections | load average at start | what else was running |
-|---|---|---|---|---|
-| A | 12:31 | all five (the latency section stopped after the second 8-thread run, see section 5) | 5.24 | colstore_sqlite 100%, fseventsd 87% |
-| B | 12:37 | latency | 6.49 | same |
-| C | 12:42 | threads, dedup, checkpoint | 4.74 | same |
-| D | 12:54 | threads, dedup, checkpoint, latency | 3.77 | same |
-| E | 13:13 | threads, dedup, checkpoint, latency | 2.96 | fseventsd 87%; colstore_sqlite gone at start, something returned during the dedup section |
-| F | 13:17 | dedup | 3.93 | fseventsd 88% |
+| run (in order) | sections | load average at start | background load |
+|---|---|---|---|
+| A | all five (the latency section stopped after the second 8-thread run, see section 5) | 5.24 | CPU-bound benchmark 100%, fseventsd 87% |
+| B | latency | 6.49 | same |
+| C | threads, dedup, checkpoint | 4.74 | same |
+| D | threads, dedup, checkpoint, latency | 3.77 | same |
+| E | threads, dedup, checkpoint, latency | 2.96 | fseventsd 87%; the other benchmark gone at start, intermittent load returned during the dedup section |
+| F | dedup | 3.93 | fseventsd 88% |
 
 ## 1. Throughput vs threads
 
@@ -59,7 +56,7 @@ The harness runs this page draws on:
 streamkit --in $DIRTY --out $OUT --lateness-s 60 --threads P
 ```
 
-Run E (13:13), the quietest, with the three runs per cell within 2% of
+Run E, the quietest, with the three runs per cell within 2% of
 each other at 1 and 8 threads:
 
 | threads | run 1 | run 2 | run 3 | median events/s | speedup vs 1 | reader stalls (median run) | worker idle waits (median run) |
@@ -72,7 +69,7 @@ each other at 1 and 8 threads:
 The same section in runs A, C and D (medians; all three values per cell
 are in the harness outputs):
 
-| threads | run A (12:31) | speedup | run C (12:42) | speedup | run D (12:54) | speedup |
+| threads | run A | speedup | run C | speedup | run D | speedup |
 |---|---|---|---|---|---|---|
 | 1 | **4,584,638** | 1.00x | **2,923,134** | 1.00x | **2,632,637** | 1.00x |
 | 2 | **8,859,232** | 1.93x | **5,468,398** | 1.87x | **4,808,859** | 1.83x |
@@ -85,16 +82,15 @@ to 1.93x at 2 threads, 2.8 to 3.8x at 4, 4.5 to 5.6x at 8; reader stalls
 fall from ~72K to ~2K and idle waits rise, so the workers are the
 bottleneck until 8 threads and then only just), while the absolute level
 moved by almost 2x between runs A, C and D on the same binary and input.
-Why the level moved is a hypothesis, not a finding: either the
-neighbour's effect on the memory system and the SSD, or scheduling (6
-Super + 12 Performance cores, with Chrome, `fseventsd` and the neighbour
-competing for the fast cluster) fits these data, and nothing here
-separates the two (that needs per-run getrusage and core-cluster pinning).
-Run E is the best of six runs, not a typical one: an independent reviewer
-re-ran the cells on 2026-10-24 at load 2.8 to 4.6 and got 3.1M / 6.2M /
-12.0M / 18.1M (retry 20.5M at 8), the same speedup shape (2.01x / 3.91x /
-5.88x) at about two thirds of the level, and section 8 below has this
-session's re-run. Quote the range and the shape, not run E alone.
+Why the level moved is a hypothesis, not a finding: either background
+load on the memory system and the SSD, or scheduling (6 Super + 12
+Performance cores, with other processes competing for the fast cluster)
+fits these data, and nothing here separates the two (that needs per-run
+getrusage and core-cluster pinning). Run E is the best of six runs, not a
+typical one: a re-run of the cells on 2026-10-24 at load 2.8 to 4.6 gave
+3.1M / 6.2M / 12.0M / 18.1M (a retry gave 20.5M at 8), the same speedup
+shape (2.01x / 3.91x / 5.88x) at about two thirds of the level. Quote the
+range and the shape, not run E alone.
 
 ## 2. Dedup overhead
 
@@ -106,7 +102,7 @@ streamkit --in $STREAM --out $OUT --lateness-s 60 --threads P [--no-dedup]
 duplicates twice; it exists only for this measurement). Overhead =
 (no-dedup median - dedup median) / no-dedup median, same stream and P.
 
-Run F (13:17), the one run whose 1-thread cells agree to within 2% across
+Run F, the one run whose 1-thread cells agree to within 2% across
 the three runs:
 
 | stream | threads | dedup | run 1 | run 2 | run 3 | median events/s | dedup overhead |
@@ -127,7 +123,7 @@ and it costs the same whether or not a duplicate is found: the clean
 stream has 1% more unique ids to store and no hits, and the number does
 not move. At 8 threads the dirty cells are tight (31.4 to 32.0M off, 25.1
 to 27.0M on, 14.8%) while the clean cells drifted during the run (22.1 to
-26.0M off), which is the neighbour, not the stream: the two 8-thread
+26.0M off), which is background load, not the stream: the two 8-thread
 "on" medians differ by 9.6M for a 1% difference in input.
 
 The same section in the four earlier runs (medians), kept so the noise is
@@ -145,7 +141,7 @@ looked like: 4,659,314, 3,107,624 and 1,366,939 events/s for three
 identical runs a few seconds apart, right after the threads section of
 the same harness run had given 1-thread cells within 2% of each other.
 A 1-thread dedup cell is a cache-missing hash insert per event, the
-operation most sensitive to a neighbour thrashing memory, which is why
+operation most sensitive to another process thrashing memory, which is why
 this section needed six attempts for one clean table and the threads
 section only two.
 
@@ -160,7 +156,7 @@ snapshots = per-worker snapshots written (8 per epoch); slowest = one
 snapshot, its three fsyncs included; total = sum over all snapshots of all
 workers.
 
-Run E (13:13):
+Run E:
 
 | checkpoint interval | run 1 | run 2 | run 3 | median events/s | vs none | snapshots | slowest snapshot | snapshot time total |
 |---|---|---|---|---|---|---|---|---|
@@ -179,15 +175,15 @@ Runs A, C and D (medians):
 Two things to read here. First, the "none" baseline is the identical
 command to the 8-thread row of section 1, and in run E it gave 14.2M
 against 28.0M two minutes earlier in the same harness run (the dedup
-section between them had already gone noisy, see above); the neighbour's
-return is what the percentages in the "vs none" column are measuring as
+section between them had already gone noisy, see above); the returning
+background load is what the percentages in the "vs none" column are measuring as
 much as the checkpoints, which is why they range from -22% to -32% for
 the same work. Second, the stable number is the cost of one snapshot:
 total / 80 = 30.2 ms (A), 33.4 (C), 39.6 (D), 38.9 (E) at the default
 interval and 33.4 / 34.0 / 42.4 / 34.5 ms at the 100K interval (serialize
 ~2.3 MB per worker, two F_FULLFSYNCs plus a plain directory fsync at the
-time (three F_FULLFSYNCs since the 2026-10-24 review fixes), eight workers hitting the same
-SSD at once). The arithmetic that says the snapshot is the whole cost, per
+time of these runs (the directory sync has since become an F_FULLFSYNC as
+well), eight workers hitting the same SSD at once). The arithmetic that says the snapshot is the whole cost, per
 run: 10 epochs x per-snapshot cost = 0.30 / 0.33 / 0.40 / 0.39 s, against
 a wall-time increase of 0.20 / 0.32 / 0.34 / 0.33 s (10M events at the
 "none" rate against the 1M-interval rate), so nothing else slowed down and
@@ -198,8 +194,7 @@ events/s simulated, which `--pace` replays) the same interval is one
 checkpoint every 100 s and 30 to 40 ms per 100 s is 0.03 to 0.04%. That
 is derived arithmetic, not a run: no 10K events/s checkpointed run was
 measured. The measured overhead is the -22% to -32% at benchmark speed in
-the tables above. The
-100K row is the density the crash harness needs so that a random SIGKILL
+the tables above. The 100K row is the density the crash harness needs so that a random SIGKILL
 lands mid-epoch; it is not a configuration to run in.
 
 ## 4. Memory
@@ -209,8 +204,8 @@ lands mid-epoch; it is not a configuration to run in.
 ```
 
 Maximum resident set size in bytes. Peak dedup ids and peak open windows
-are from the median run's summary, summed over workers. Run A (started
-12:31); RSS does not depend on the load, and the three values per cell
+are from the median run's summary, summed over workers. Run A; RSS does
+not depend on the load, and the three values per cell
 agree to within 1% except the 10M / 8 / 256 cell (118 to 136 MB, allocator
 slack, see below), so this section was run once.
 
@@ -275,7 +270,9 @@ written before it; that is deliberate (it is when the row became
 available) and it is what makes the distribution uniform from min to max.
 The code is `streamkit/latency.h` and the three stamping lines in
 `pipeline.cpp`; nothing is read or stored unless `--latency-stats` is
-given. The full definition and the reasons for it are in NOTES.md (m5).
+given. These runs write to a file (`--out $OUT`); with `--out -` the clock
+stops after the batch's rows are written to stdout instead. The reasons for
+the definition are in NOTES.md, "Emit latency".
 
 ### Main table (harness, 20 s runs)
 
@@ -286,7 +283,7 @@ gen --n 4000000 --rate 200000 --pace --seed 1 --out - \
 
 100K campaigns, so each 1 s window has about 86.3K distinct campaigns and
 each worker closes 86.3K / P windows in one call when its watermark
-crosses a second boundary. Run E (13:13), the quietest:
+crosses a second boundary. Run E, the quietest:
 
 | threads | run | achieved events/s | watermark-closed windows | input reads (events/read) | min us | p50 us | p99 us | max us |
 |---|---|---|---|---|---|---|---|---|
@@ -311,14 +308,14 @@ then the medians):
 
 | run | threads | run 1 | run 2 | run 3 | median p50 | median p99 |
 |---|---|---|---|---|---|---|
-| A (started 12:31) | 1 | 14,094 / 24,120 | 14,198 / 25,557 | 14,464 / 24,515 | **14,198** | **24,515** |
-| A (started 12:31) | 8 | 8,861 / 48,223 | 11,577 / 23,877 | (not run, see below) | | |
-| B (12:37) | 1 | 16,974 / 30,632 | 16,391 / 31,007 | 18,955 / 34,284 | **16,974** | **31,007** |
-| B (12:37) | 8 | 9,538 / 21,391 | 10,065 / 21,078 | 8,825 / 19,528 | **9,538** | **21,078** |
-| D (started 12:54) | 1 | 29,433 / 49,733 | 28,057 / 55,132 | 27,216 / 48,123 | **28,057** | **49,733** |
-| D (started 12:54) | 8 | 11,475 / 26,380 | 11,999 / 23,788 | 11,425 / 23,900 | **11,475** | **23,900** |
+| A | 1 | 14,094 / 24,120 | 14,198 / 25,557 | 14,464 / 24,515 | **14,198** | **24,515** |
+| A | 8 | 8,861 / 48,223 | 11,577 / 23,877 | (not run, see below) | | |
+| B | 1 | 16,974 / 30,632 | 16,391 / 31,007 | 18,955 / 34,284 | **16,974** | **31,007** |
+| B | 8 | 9,538 / 21,391 | 10,065 / 21,078 | 8,825 / 19,528 | **9,538** | **21,078** |
+| D | 1 | 29,433 / 49,733 | 28,057 / 55,132 | 27,216 / 48,123 | **28,057** | **49,733** |
+| D | 8 | 11,475 / 26,380 | 11,999 / 23,788 | 11,425 / 23,900 | **11,475** | **23,900** |
 
-Two more 8-thread runs taken by hand at 12:36 while diagnosing run A's
+Two more 8-thread runs taken by hand while diagnosing run A's
 exit (same command, exit statuses gen 0 / streamkit 0 both times): p50
 8,042 / p99 30,075 us and p50 11,348 / p99 22,459 us.
 
@@ -329,7 +326,7 @@ machine exactly as the throughput cells did (p50 14 ms in A and E, 28 ms
 in D). With eight workers each one's share of a 20K-event burst is 2.5K
 events, so most of a sample is the producer's 100 ms burst pattern plus
 the rows written before it in the same closing call, neither of which is
-CPU time; with one worker the whole burst is CPU time and the neighbour
+CPU time; with one worker the whole burst is CPU time and background load
 shows.
 
 Run A's latency section stopped after the second 8-thread run: the
@@ -341,7 +338,7 @@ prints them with streamkit's stderr if a run fails, and retries once
 (`lat_run` in `bench/throughput.sh`), so a recurrence will be diagnosable
 and will not lose the rest of the run.
 
-### Decomposition (10 s runs, 2M events, one run each, 13:18 EDT)
+### Decomposition (10 s runs, 2M events, one run each)
 
 Same command with `--n 2000000` and `--campaigns` as stated. "rows per
 worker per boundary" is the run's total windows / 10 s / P (100K campaigns:
@@ -391,7 +388,7 @@ What the table says:
 ### Under the sanitizers (5 s at 100K events/s, 500K events, 4 and 8 threads)
 
 Same command with `--n 500000 --rate 100000 --late-out`, against the
-ASan+UBSan and TSan binaries, 12:51 EDT. Exit 0 for gen and streamkit and
+ASan+UBSan and TSan binaries. Exit 0 for gen and streamkit and
 zero lines matching `Sanitizer|runtime error|data race|WARNING` in all
 four runs; 310,446 windows written and 131,486 sampled in each.
 
@@ -405,22 +402,22 @@ four runs; 310,446 windows written and 131,486 sampled in each.
 (The numbers are the instrumented binaries' own latency and are listed
 only to show the path ran clean under both tools.)
 
-## 6. Correctness regression on the final tree
+## 6. Correctness regression
 
-- **Warnings.** `touch` every source this track owns (`streamkit/*.cpp`,
+- **Warnings.** `touch` every streamkit, common, oracle and test source (`streamkit/*.cpp`,
   `streamkit/*.h`, `streamkit/tests/*.cpp`, `common/*`, `tools/oracle.cpp`,
   `tests/*.cpp`), then `cmake --build <dir> --target streamkit
   streamkit_tests adstack_tests oracle gen evdump` in `build-sk`,
-  `build-sk-asan`, `build-sk-tsan` at 12:30: 16 translation units
+  `build-sk-asan`, `build-sk-tsan`: 16 translation units
   recompiled per tree, 0 lines matching `warning:` and 0 matching `error:`
   in all three builds.
 - **Unit tests.** `build-sk/bin/adstack_tests` and
   `build-sk/bin/streamkit_tests` run directly, and the same binaries in
   the ASan+UBSan and TSan trees: 16 + 63 = 79 passed, 0 failed, 0
   sanitizer lines, in all three builds (8 of them `Latency.*`). `ctest
-  --test-dir <dir> -R` over this track's suites: 100% of 79 passed in each
-  of the three trees.
-- **`bench/smoke.sh build-sk`** (200K events, seed 7, 1% dups), 12:44 EDT:
+  --test-dir <dir> -R` over the same suites: 100% of 79 passed in each of
+  the three trees.
+- **`bench/smoke.sh build-sk`** (200K events, seed 7, 1% dups):
   PASS at 1, 2, 4 and 8 threads, tumbling 60 s (92,609 windows identical to
   the oracle) and sliding 300 s / 60 s (436,985 identical); 1,951 dups in
   every run, equal to the oracle's 1,951 dropped; 0 late (lateness 60 s
@@ -428,11 +425,16 @@ only to show the path ran clean under both tools.)
 - **`bench/crash.sh build-sk 50`** (2M events seed 11, 4 threads,
   checkpoint every 100K events, reader throttled to 400K events/s, SIGKILL
   after 0.2 to 3.0 s, `--resume` until exit 0, `compare.sh` against the
-  oracle), 12:44 to 12:50 EDT: **50/50 PASS, 392,549 windows identical in
+  oracle): **50/50 PASS, 392,549 windows identical in
   every trial, 138 kills in total, 47 of 50 trials killed at least twice**
   (3 trials killed once, 21 twice, 16 three times, 6 four times, 3 five
   times, 1 six times; none finished unkilled). No trial left a part file,
   a `.tmp` output or a checkpoint directory behind.
+- **Re-run on the current tree** (after the checkpoint format gained the
+  input fingerprint and the timestamp bounds), same command: **50/50 PASS,
+  392,549 windows identical and byte-identical to an uninterrupted run in
+  every trial, 132 kills, 43 trials killed at least twice, every trial
+  killed at least once.**
 - **Sanitizers on the paced path**: section 5, last table.
 
 ## 7. Reproducing
@@ -448,7 +450,7 @@ bench/crash.sh build-sk 50
 
 The harness prints the machine, build, load average, input and exact
 command above every table, caches the generated inputs in
-`/private/tmp/adstack-sk` (1.1 GB), and removes its own outputs on exit.
-Check `ps` for other benchmarks before trusting a timing section (the
+`${TMPDIR:-/tmp}/adstack-sk` (1.1 GB), and removes its own outputs on exit.
+Check `ps` for other heavy processes before trusting a timing section (the
 1-thread dedup cells are the first to go); the memory section and the
 crash harness do not care.

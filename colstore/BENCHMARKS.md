@@ -1,14 +1,30 @@
-# colstore vs SQLite (m5)
+# colstore vs SQLite
 
-Every number here comes from `bench/colstore_bench.sh` runs made on
-2026-10-21 between 12:36 and 13:34 EDT, from a clean rebuild of the current
-tree. The headline tables are the seventh and quietest run of that session
-(log: `/private/tmp/adstack-cs/bench_m5_reverify7_2026-10-21.txt`); the
-other six runs are listed in full under "Seven runs, one session" so the
-spread is visible. Nothing is estimated. The m1-m4 numbers the script also
-prints are in [README.md](README.md). Re-run the command below to
+Every number here comes from seven consecutive runs of
+`bench/colstore_bench.sh` on one machine, from a clean Release build. The
+headline tables are the seventh and quietest run; all seven are listed under
+"Run-to-run variation" so the spread is visible. Nothing is estimated. The
+ingest, scan and aggregate numbers the script also prints are summarized in
+[README.md](README.md) and [NOTES.md](NOTES.md). Re-run the command below to
 reproduce; the `.ads` input is cached, so a re-run takes about three
 minutes.
+
+The seven runs used `.col` format version 2. Version 3 adds CRC-32C
+checksums in fields that were reserved and changes no offset, so file sizes
+are unchanged. One run of the SQLite stage on version 3 (checksums verified
+on every read, load average 1.7 to 2.4), command
+`bench/colstore_bench.sh build 10000000 "" sqlite`:
+
+| | SQLite best plan | colstore 1 thread | colstore 8 threads | 1 thread vs SQLite |
+|---|---:|---:|---:|---:|
+| Q1 | 0.0027 s | 0.050 s | 0.008 s | SQLite 18.5x faster |
+| Q2 | 3.9557 s | 0.096 s | 0.039 s | 41.2x |
+| Q3 | 4.8370 s | 0.195 s | 0.063 s | 24.8x |
+
+Sizes byte-identical to the tables below, answers identical across
+engines, colstore ingest 1.317 s against 15.263 s for SQLite. Both ratios
+are inside the range of the seven version-2 runs, so checksum
+verification does not change the comparison.
 
 ## Machine
 
@@ -19,17 +35,19 @@ minutes.
 | OS | macOS 26.4.1, Darwin 25.4.0 (`sw_vers`, `uname -sr`), uptime 131 days |
 | compiler | Apple clang 21.0.0 (clang-2100.0.123.102), `-std=c++20`, CMake `Release` (`-O3`) |
 | SQLite | 3.51.0, the library in the macOS SDK (`libsqlite3.tbd`), `THREADSAFE=2`, `MAX_MMAP_SIZE=1073741824`, `ENABLE_DBSTAT_VTAB` (`PRAGMA compile_options`) |
-| background | `fseventsd` at 84-89% of one core for the whole session (`ps -r`), a standing condition on this machine; the streamkit track's `bench/crash.sh` and `bench/throughput.sh` during runs 1-4; `systemstats` at 100% of a core during run 5; a Chrome helper at 40-54% at the start of runs 6 and 7. Load average at the start of run 7: 2.78 (`uptime`) |
+| background | not an idle machine: `fseventsd` at 84-89% of one core throughout (`ps -r`), other CPU-heavy benchmark processes during runs 1-4, `systemstats` at 100% of a core during run 5, a browser helper at 40-54% at the start of runs 6 and 7. Load average at the start of run 7: 2.78 (`uptime`) |
 | thermal | no thermal or performance warning recorded (`pmset -g therm`) |
-| storage | the files live in `/private/tmp/adstack-cs/` on the internal SSD and were in the page cache for every timed run (written or read moments earlier); a cold-cache run needs `sudo purge`, which this account cannot run, so no cold number is given |
+| storage | the files live in the script's work directory on the internal SSD and were in the page cache for every timed run (written or read moments earlier); a cold-cache run needs `sudo purge`, which this account cannot run, so no cold number is given |
 
 ## Commands
 
+cmake and ninja must be on `PATH`.
+
 ```
-cmake -S . -B build-cs -G Ninja -DCMAKE_BUILD_TYPE=Release
-cmake --build build-cs
-bench/colstore_bench.sh build-cs 10000000 /private/tmp/adstack-cs m5   # the tables below
-bench/colstore_bench.sh build-cs 10000000 /private/tmp/adstack-cs       # m1-m5, about four minutes
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+cmake --build build
+bench/colstore_bench.sh build 10000000 "${TMPDIR:-/tmp}/adstack-cs" sqlite   # the tables below
+bench/colstore_bench.sh build 10000000 "${TMPDIR:-/tmp}/adstack-cs"          # every section, about four minutes
 ```
 
 Data: `gen --n 10000000 --seed 1` (10,000,000 events, 9,899,652 unique,
@@ -65,7 +83,7 @@ ANALYZE
   connection means SQLite's own page cache is warm from the second run
   on, which favours SQLite. (When the settings were chosen, a fresh
   connection per run and `mmap_size = 0` were both tried and each moved
-  Q2 by less than the run-to-run spread; see the m5 entry in NOTES.md.)
+  Q2 by less than the run-to-run spread.)
 - Every query is run twice on SQLite: as the planner chooses (with the
   indexes and statistics) and with `NOT INDEXED` (a plain table scan). The
   faster of the two is "best SQLite" in the ratio column, because the
@@ -78,7 +96,7 @@ ANALYZE
   the script. All three identical in every one of the seven runs
   (1 / 100,000 / 100,000 rows). The colstore answers were separately
   proven against a brute-force recompute from the `.ads` file (`q
-  --check`, run again this session: PASS for Q1, Q2, Q3 and the Q3 top-20
+  --check`, run on the same build: PASS for Q1, Q2, Q3 and the Q3 top-20
   at 8 threads), so the two engines agree with each other and with the
   oracle.
 
@@ -103,9 +121,8 @@ row. SQLite's varint record format saves 6.1% against the fixed 52-byte
 rows; colstore's per-chunk encodings save 69.2% (`info` has the per-column
 table in README.md). The `.col` file is 3.05x smaller than the SQLite
 table alone and 5.62x smaller than the database the queries ran against.
-The `.col` file is 181 bytes larger than in the first m5 write-up: format
-version 2 stores the table schema in the footer (integration entry in
-NOTES.md); the column data is byte-identical.
+The `.col` size includes the table schema stored in the footer (181 bytes;
+see FORMAT.md).
 
 ## Load
 
@@ -154,7 +171,7 @@ the ratios are 52.8x (Q2) and 30.0x (Q3); against `NOT INDEXED` Q3 is
 38.1x. At 8 threads colstore is 103.9x (Q2) and 80.0x (Q3) faster than
 the best SQLite plan; 8 threads give colstore 7.0x on Q1 and 2.66x on Q3
 (the serial merge of eight 100K-group tables, 9.1-9.5 ms, is most of the
-gap; m4 entry in NOTES.md).
+gap; see "Hash aggregation" in NOTES.md).
 
 Query plans (`EXPLAIN QUERY PLAN`, printed by the script):
 
@@ -171,13 +188,11 @@ read; the other 108 groups (7,050,880 rows) are decoded (`campaign_id`,
 Identical in all seven runs: this is a property of the file and the
 predicate, not of the machine.
 
-## Seven runs, one session
+## Run-to-run variation
 
-The script was run seven times between 12:36 and 13:34 EDT because the
-machine was shared: the streamkit track ran its crash and throughput
-harnesses during runs 1-4, a system daemon (`systemstats`) pinned a core
-during run 5, and a browser process spiked at the start of runs 6 and 7.
-Every run reproduced the counts, the sizes, the plans, the zone-map skip
+The machine was not idle (see "background" above), so the script was run
+seven times back to back, about an hour in all, and every run is listed
+here; the quietest is the headline. Every run reproduced the counts, the sizes, the plans, the zone-map skip
 and the cross-engine diff exactly; only wall-clock moved. The table shows
 each run's medians (SQLite is the better of its two plans) so the band is
 on record. The one-minute load average at the start of each run is a weak
@@ -205,7 +220,7 @@ by a third. The quiet-machine controls inside each run are the colstore
 ingest (1.21-1.23 s in the quiet runs, 1.86 s in run 5) and SQLite's index
 build (11.9 s quiet, 13-24 s loaded); run 7 is the only one where every
 control sat at its quiet value from start to finish, which is why its
-table is the headline. An inline re-time at 13:26, between runs 5 and 6,
+table is the headline. A separate re-time between runs 5 and 6
 gave Q3 at one thread 0.174 / 0.178 / 0.173 s and at eight threads 0.067 /
 0.065 / 0.066 s, and the three-column decode alone 0.056 / 0.055 / 0.056 s
 (`scan --count --cols event_type,campaign_id,cost_micros`), which is the
@@ -213,13 +228,12 @@ same picture as run 7.
 
 A hypothesis for why colstore's Q3 suffers more than SQLite's under
 contention, not yet measured: Q3's 100,000-group hash table (262,144 slots of
-24 bytes after eight doublings, 6.3 MB, plus 3.2 MB of aggregate state;
-m4 entry in NOTES.md) is about 9.5 MB, larger than any private cache
+24 bytes after eight doublings, 6.3 MB, plus 3.2 MB of aggregate state) is about 9.5 MB, larger than any private cache
 level, so its random probes depend on the shared cache and on memory
 bandwidth, which are exactly what a neighbouring process takes away;
 SQLite's index-ordered scan is a sequential walk with no such table. The
-first item under "what I would change next" in NOTES.md is the measurement
-that would confirm or refute this.
+"Known limitations and what I would change next" in NOTES.md describes the
+measurement that would confirm or refute this.
 
 ## Where each one wins, and why
 
@@ -268,7 +282,7 @@ built for, analytic scans and aggregates over immutable event data, by
 one to two orders of magnitude, and SQLite is better at everything else.
 
 Two things that would narrow the gap on SQLite's side, not measured
-because the brief fixed the indexes: a covering index on
+because the index set was fixed before the runs: a covering index on
 `(event_time_us, campaign_id, cost_micros)` would turn Q2 into an
 index-only range scan with no rowid lookups, and a larger page size
 (`page_size = 65536`) would make the table scans read fewer, larger

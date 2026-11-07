@@ -6,19 +6,20 @@ this document; if they disagree, the header wins and this file has a bug.
 All integers are little-endian. There is no alignment padding between
 sections; every byte position is recoverable from the footer.
 
-Version 2 (2026-10-21) differs from version 1 in one way: the footer
+Version 2 differs from version 1 in one way: the footer
 carries the table's SCHEMA (column names and physical types), where
 version 1 hardcoded the ten `adstack::Event` fields. A `.col` file is now
 any table of integer columns; the two tables colstore writes are the event
 table and streamkit's aggregate table (both below).
 
-Version 3 (2026-10-24) adds checksums and changes no offset: every
+Version 3 adds checksums and changes no offset: every
 ChunkMeta's last field, a reserved zero in version 2, is now the CRC-32C
 of that chunk's bytes, and the footer's fourth field, also a reserved zero,
 is now the CRC-32C of the footer itself. Together with the header and
 trailer checks, every byte of the file is covered, so a single flipped bit
 anywhere is reported as corruption instead of being read as a different
-value (version 2 could not tell; NOTES.md, "Review fixes", has the case).
+value (version 2 could not tell; NOTES.md, "Checksums (format version 3)",
+has the case).
 Older files are refused by the reader (`unsupported .col version N`) and
 must be re-ingested; nothing persistent depended on them.
 
@@ -263,7 +264,7 @@ per group) it is smaller still.
 `min_bits` / `max_bits` hold the value's two's-complement bits widened to
 64 bits: sign-extended for `i64` columns, zero-extended for unsigned ones.
 A reader uses the column's physical type to decide how to compare them. For
-an empty chunk both are 0. These are the zone maps milestone 3 uses to skip
+an empty chunk both are 0. These are the zone maps the scanner uses to skip
 row groups. They are computed for every integer column regardless of the
 chunk's encoding.
 

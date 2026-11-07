@@ -15,7 +15,7 @@ ad events  -->  streamkit (windowed aggregates)  -->  colstore (columnar storage
 | | what it does | headline (10M events, Apple M5 Pro) |
 |---|---|---|
 | [streamkit](streamkit/README.md) | event-time windows with a watermark, bounded exact dedup, hash-partitioned worker threads over lock-free SPSC queues, exactly-once checkpoint/resume | 28M events/s on 8 threads (5.6x); output identical to a batch recompute across 50 SIGKILL-and-resume trials |
-| [colstore](colstore/README.md) | row-group columnar file, per-chunk dictionary / delta / RLE encodings, zone-map pruning, batched scans, custom hash aggregation | 3.25x smaller than raw; GROUP BY queries 30-42x faster than SQLite on the same rows |
+| [colstore](colstore/README.md) | row-group columnar file, per-chunk dictionary / delta / RLE encodings, zone-map pruning, batched scans, custom hash aggregation | 3.25x smaller than raw; GROUP BY queries 25-42x faster than SQLite on the same rows (SQLite wins point lookups via its index) |
 
 ## Build
 
