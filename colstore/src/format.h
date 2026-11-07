@@ -34,8 +34,8 @@
 // that small is what keeps the codecs one implementation each.
 //
 // Byte helpers here duplicate the ones in common/event.cpp on purpose: those
-// are in an anonymous namespace (private to that file) and the colstore
-// track is not allowed to edit common/.
+// are in an anonymous namespace (private to that file), and colstore keeps
+// its own copies rather than widening common/'s API for them.
 
 #include <bit>
 #include <cstdint>

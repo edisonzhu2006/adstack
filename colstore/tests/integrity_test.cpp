@@ -109,7 +109,7 @@ TEST(Corruption, EverySingleBitFlipInTheFileIsDetected) {
 }
 
 TEST(Corruption, FlippedValueBitIsAChecksumErrorNotAWrongAnswer) {
-  // The reviewer's case: a bit in the first value of a DELTA_BP block
+  // The subtle case: a bit in the first value of a DELTA_BP block
   // decodes to a different, structurally valid value. It must throw.
   TempFile tmp("integrity_value.col");
   {

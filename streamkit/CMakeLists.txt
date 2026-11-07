@@ -1,4 +1,4 @@
-# streamkit: streaming aggregation engine. Owned by the streamkit track.
+# streamkit: streaming aggregation engine.
 #
 # The engine's reusable pieces (dedup, the pipeline, the checkpoint code)
 # live in a static library so the binary and the unit tests compile

@@ -80,6 +80,6 @@ if(ADSTACK_BUILD_TESTS)
   gtest_discover_tests(adstack_tests)
 endif()
 
-# ---- projects (each owns its own CMakeLists so tracks do not collide) -----
+# ---- projects (each owns its own CMakeLists) ------------------------------
 add_subdirectory(streamkit)
 add_subdirectory(colstore)

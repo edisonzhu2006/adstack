@@ -1,4 +1,4 @@
-# colstore: columnar analytics store. Owned by the colstore track.
+# colstore: columnar analytics store.
 #
 # Sources split into a static library (format, writer, reader) and the CLI
 # (main.cpp) so the unit tests link the exact code the binary ships. The
